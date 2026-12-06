@@ -4,7 +4,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from translation.api import V1APIView
-from translation.models import GuestSession
+from translation.audience import resolve_tool_owner
 from translation.permissions import GuestBurstThrottle
 
 from .serializers import SpeechToTextRequestSerializer
@@ -20,11 +20,11 @@ class SpeechToTextView(V1APIView):
         return "Guest"
 
     def post(self, request):
-        owner = request.user
-        if not owner.is_authenticated:
-            owner = request.auth
-            if not isinstance(owner, GuestSession):
-                raise exceptions.NotAuthenticated()
+        owner = resolve_tool_owner(request)
+        if owner is None:
+            raise exceptions.NotAuthenticated(
+                "Start a guest session before using this tool."
+            )
 
         serializer = SpeechToTextRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

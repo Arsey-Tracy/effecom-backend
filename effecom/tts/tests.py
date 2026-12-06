@@ -1,12 +1,15 @@
 from io import StringIO
 from unittest.mock import Mock, patch
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command, CommandError
 from django.test import override_settings
 import requests
 from rest_framework.test import APITestCase
 
+from account.models import Activity
 from effecom.sunbird import clear_auth_cache
+from translation.models import GuestSession
 
 
 @override_settings(
@@ -17,6 +20,13 @@ from effecom.sunbird import clear_auth_cache
 class TextToSpeechApiTests(APITestCase):
     def setUp(self):
         clear_auth_cache()
+        self.create_guest_session()
+
+    def create_guest_session(self, client=None):
+        client = client or self.client
+        response = client.post("/api/v1/guest/session/", {}, format="json")
+        self.assertEqual(response.status_code, 201)
+        return response
 
     @patch("effecom.sunbird.requests.post")
     def test_tts_returns_sunbird_audio_response(self, post):
@@ -289,6 +299,109 @@ class TextToSpeechApiTests(APITestCase):
             {"error": "Sunbird rejected the configured login credentials."},
         )
         post.assert_called_once()
+
+    def test_tts_requires_a_guest_session_or_account(self):
+        anonymous_client = self.client_class()
+        response = anonymous_client.post(
+            "/api/v1/tts/",
+            {"text": "Oli otya?", "language": "lug", "voice": "Namuli"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["error"]["code"], "not_authenticated")
+
+    def test_account_audience_without_user_does_not_create_guest_session(self):
+        GuestSession.objects.all().delete()
+        anonymous_client = self.client_class()
+        response = anonymous_client.post(
+            "/api/v1/tts/",
+            {"text": "Oli otya?", "language": "lug", "voice": "Namuli"},
+            format="json",
+            HTTP_X_EFFECOM_AUDIENCE="account",
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["error"]["code"], "not_authenticated")
+        self.assertEqual(GuestSession.objects.count(), 0)
+
+    def test_guest_audience_with_signed_in_user_uses_account_workspace(self):
+        user = get_user_model().objects.create_user(
+            username="tts-conflict@example.com",
+            email="tts-conflict@example.com",
+            password="test-password",
+        )
+        self.client.force_authenticate(user)
+        response = self.client.post(
+            "/api/v1/tts/",
+            {"text": "Oli otya?", "language": "lug", "voice": "Namuli"},
+            format="json",
+            HTTP_X_EFFECOM_AUDIENCE="guest",
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["error"]["code"], "use_account_workspace")
+
+    @patch("effecom.sunbird.requests.post")
+    def test_guest_audience_tts_increments_quota(self, post):
+        result = {"audio_url": "https://audio.example/result.mp3"}
+        post.return_value = Mock(ok=True, json=Mock(return_value=result))
+
+        response = self.client.post(
+            "/api/v1/tts/",
+            {"text": "Oli otya?", "language": "lug", "voice": "Namuli"},
+            format="json",
+            HTTP_X_EFFECOM_AUDIENCE="guest",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        guest = GuestSession.objects.get()
+        self.assertGreater(guest.audio_seconds_used, 0)
+        post.assert_called_once()
+
+    @patch("effecom.sunbird.requests.post")
+    def test_signed_in_tts_is_saved_to_activity_history(self, post):
+        user = get_user_model().objects.create_user(
+            username="tts-member@example.com",
+            email="tts-member@example.com",
+            password="test-password",
+        )
+        self.client.force_authenticate(user)
+        result = {"audio_url": "https://audio.example/result.mp3"}
+        post.return_value = Mock(ok=True, json=Mock(return_value=result))
+
+        response = self.client.post(
+            "/api/v1/tts/",
+            {"text": "Oli otya?", "language": "lug", "voice": "Namuli"},
+            format="json",
+            HTTP_X_EFFECOM_AUDIENCE="account",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        activity = Activity.objects.get(user=user)
+        self.assertEqual(activity.tool, Activity.Tool.TTS)
+        self.assertEqual(activity.text, "Oli otya?")
+        self.assertEqual(activity.language, "lug")
+        self.assertEqual(activity.voice, "Namuli")
+
+    @override_settings(
+        GUEST_LIMITS={
+            "audio_seconds": 1,
+            "translations": 10,
+            "translate_chars": 500,
+            "transcriptions": 3,
+        }
+    )
+    def test_guest_tts_quota_exceeded(self):
+        guest = GuestSession.objects.get()
+        guest.audio_seconds_used = 1
+        guest.save(update_fields=("audio_seconds_used",))
+
+        response = self.client.post(
+            "/api/v1/tts/",
+            {"text": "Oli otya?", "language": "lug", "voice": "Namuli"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.data["error"]["code"], "audio_quota_exceeded")
 
 
 @override_settings(SUNBIRD_USERNAME="", SUNBIRD_PASSWORD="")

@@ -128,6 +128,8 @@ tokens on a timer or call `/auth/refresh-token` (that endpoint revokes the
 previous token). If a feature request receives `401`, the backend logs in
 once and retries that request once. If valid login credentials are not
 configured, `SUNBIRD_ACCESS_TOKEN` is supported as a static-token fallback.
+Existing deployments can use `SUNBIRD_API_KEY`; `SUNBIRD_ACCESS_TOKEN`
+takes precedence when both variables are set.
 
 Run `python manage.py check_sunbird` to verify the credentials against
 Sunbird's `/auth/me` endpoint; the command never prints the token or account

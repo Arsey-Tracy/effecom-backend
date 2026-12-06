@@ -10,7 +10,15 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from .api import QuotaExceeded, V1APIView
+from effecom.sunbird import SunbirdError
+
+from .api import AccountWorkspaceRequired, QuotaExceeded, V1APIView
+from .audience import (
+    ACCOUNT_AUDIENCE,
+    authenticated_user,
+    resolve_tool_owner,
+    requested_audience,
+)
 from .authentication import GUEST_TOKEN_SALT
 from .guest import GuestSessionLimitExceeded, issue_guest_session, set_guest_cookie
 from .models import GuestSession, Language, TranslationRequest
@@ -63,6 +71,15 @@ class GuestSessionView(V1APIView):
     throttle_classes = [GuestBurstThrottle]
 
     def post(self, request):
+        if authenticated_user(request) is not None or (
+            requested_audience(request) == ACCOUNT_AUDIENCE
+        ):
+            if authenticated_user(request) is not None:
+                raise AccountWorkspaceRequired()
+            raise exceptions.NotAuthenticated(
+                "Sign in to use the account workspace."
+            )
+
         guest_session = request.auth
         if isinstance(guest_session, GuestSession):
             guest_session.expires_at = timezone.now() + timedelta(
@@ -131,17 +148,28 @@ class TranslationListCreateView(V1APIView):
         serializer = TranslationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        guest_session = request.auth
-        if not request.user.is_authenticated and not isinstance(
-            guest_session, GuestSession
-        ):
-            raise exceptions.NotAuthenticated(
-                "Create a guest session before translating."
-            )
+        owner = resolve_tool_owner(request)
+        cookie_token = None
+        if owner is None:
+            try:
+                owner, cookie_token = issue_guest_session(request)
+            except GuestSessionLimitExceeded as exc:
+                raise QuotaExceeded(
+                    api_code="guest_session_limit",
+                    detail="Guest session limit reached for this network.",
+                ) from exc
+        try:
+            translation = translate(owner, serializer.validated_data)
+        except (QuotaExceeded, SunbirdError) as exc:
+            response = self.handle_exception(exc)
+            if cookie_token:
+                set_guest_cookie(response, cookie_token)
+            return response
 
-        owner = request.user if request.user.is_authenticated else guest_session
-        translation = translate(owner, serializer.validated_data)
-        return Response(TranslationSerializer(translation).data, status=201)
+        response = Response(TranslationSerializer(translation).data, status=201)
+        if cookie_token:
+            set_guest_cookie(response, cookie_token)
+        return response
 
 
 class TranslationDetailView(V1APIView):

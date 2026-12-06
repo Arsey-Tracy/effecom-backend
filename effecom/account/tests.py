@@ -143,6 +143,23 @@ class AccountApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_registration_requires_matching_confirmation_password(self):
+        csrf = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
+        response = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "email": "confirmation@example.com",
+                "first_name": "Confirmation",
+                "password": "difficult-passphrase-Z9!",
+                "confirm_password": "different-passphrase-Z9!",
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf,
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("confirm_password", response.data)
+
     def test_login_with_email_sets_jwt_cookies(self):
         csrf = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
         response = self.client.post(

@@ -1,9 +1,30 @@
 import re
+import logging
 from threading import Lock
 from time import sleep
 
 import requests
 from django.conf import settings
+
+
+logger = logging.getLogger(__name__)
+
+
+def _warn_if_deprecated(response):
+    headers = getattr(response, "headers", {})
+    normalized_headers = {
+        str(key).lower(): value
+        for key, value in getattr(headers, "items", lambda: [])()
+    }
+    deprecation = normalized_headers.get("deprecation")
+    sunset = normalized_headers.get("sunset")
+    if deprecation or sunset:
+        logger.warning(
+            "Sunbird returned a deprecated endpoint response "
+            "(Deprecation=%r, Sunset=%r).",
+            deprecation,
+            sunset,
+        )
 
 
 class SunbirdError(Exception):
@@ -175,6 +196,7 @@ def _request_with_auth_retry(method, endpoint, **kwargs):
                     code="upstream_unavailable",
                 ) from exc
 
+            _warn_if_deprecated(response)
             if response.status_code not in {502, 503, 504} or retries >= 2:
                 return response
             sleep(0.25 * (2**retries))
@@ -215,6 +237,18 @@ def post_file_task(endpoint, *, files, data, timeout=None):
         headers={"accept": "application/json"},
         files=files,
         data=data,
+        timeout=timeout,
+    )
+
+    return _task_result(response)
+
+
+def post_chat_completion(payload, timeout=None):
+    response, _ = _request_with_auth_retry(
+        requests.post,
+        "/tasks/chat/completions",
+        headers={"accept": "application/json"},
+        json=payload,
         timeout=timeout,
     )
 

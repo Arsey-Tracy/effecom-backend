@@ -15,6 +15,12 @@ class QuotaExceeded(exceptions.APIException):
         super().__init__(detail or self.default_detail, code=self.api_code)
 
 
+class AccountWorkspaceRequired(exceptions.APIException):
+    status_code = 409
+    default_code = "use_account_workspace"
+    default_detail = "Sign-in requests belong in the account workspace."
+
+
 class V1APIView(APIView):
     def handle_exception(self, exc):
         if isinstance(exc, SunbirdError):
@@ -24,6 +30,14 @@ class V1APIView(APIView):
 
         if isinstance(exc, QuotaExceeded):
             code = exc.api_code
+            message = str(exc.detail)
+            details = {}
+        elif isinstance(exc, AccountWorkspaceRequired):
+            code = exc.default_code
+            message = str(exc.detail)
+            details = {}
+        elif isinstance(exc, exceptions.NotAuthenticated):
+            code = "not_authenticated"
             message = str(exc.detail)
             details = {}
         elif isinstance(exc, exceptions.ValidationError):

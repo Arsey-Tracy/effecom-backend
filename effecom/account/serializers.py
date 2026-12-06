@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate, get_user_model, password_validation
+from django.db import IntegrityError
 from rest_framework import serializers
 
 from .models import Activity
@@ -20,6 +21,9 @@ class RegistrationSerializer(serializers.Serializer):
     password = serializers.CharField(
         write_only=True, trim_whitespace=False, min_length=8
     )
+    confirm_password = serializers.CharField(
+        write_only=True, trim_whitespace=False, required=False
+    )
 
     def validate_email(self, value):
         email = value.strip().lower()
@@ -30,17 +34,40 @@ class RegistrationSerializer(serializers.Serializer):
         return email
 
     def validate_password(self, value):
-        password_validation.validate_password(value)
         return value
+
+    def validate(self, attrs):
+        if (
+            "confirm_password" in attrs
+            and attrs["confirm_password"] != attrs["password"]
+        ):
+            raise serializers.ValidationError(
+                {"confirm_password": "Passwords do not match."}
+            )
+        password_validation.validate_password(
+            attrs["password"],
+            user=User(
+                username=attrs["email"],
+                email=attrs["email"],
+                first_name=attrs["first_name"],
+            ),
+        )
+        return attrs
 
     def create(self, validated_data):
         email = validated_data["email"]
-        return User.objects.create_user(
-            username=email,
-            email=email,
-            first_name=validated_data["first_name"],
-            password=validated_data["password"],
-        )
+        validated_data.pop("confirm_password", None)
+        try:
+            return User.objects.create_user(
+                username=email,
+                email=email,
+                first_name=validated_data["first_name"],
+                password=validated_data["password"],
+            )
+        except IntegrityError:
+            raise serializers.ValidationError(
+                {"email": "An account with this email already exists."}
+            )
 
 
 class LoginSerializer(serializers.Serializer):
@@ -57,12 +84,20 @@ class LoginSerializer(serializers.Serializer):
             password=attrs["password"],
         )
         if user is None:
+            candidate = User.objects.filter(email__iexact=email).first()
+            if candidate is not None:
+                user = authenticate(
+                    request=self.context.get("request"),
+                    username=candidate.get_username(),
+                    password=attrs["password"],
+                )
+        if user is None:
             raise serializers.ValidationError(
                 {"detail": "Email or password is incorrect."}
             )
         if not user.is_active:
             raise serializers.ValidationError(
-                {"detail": "This account is inactive."}
+                {"detail": "Email or password is incorrect."}
             )
         attrs["user"] = user
         return attrs

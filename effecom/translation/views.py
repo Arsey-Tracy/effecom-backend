@@ -5,8 +5,8 @@ from rest_framework.views import APIView
 
 from effecom.sunbird import SunbirdError
 from .api import QuotaExceeded
+from .audience import resolve_tool_owner
 from .guest import GuestSessionLimitExceeded, issue_guest_session, set_guest_cookie
-from .models import GuestSession
 from .services import translate
 from .serializers import TranslationRequestSerializer
 
@@ -17,20 +17,16 @@ class TranslationView(APIView):
     def post(self, request):
         serializer = TranslationRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        guest_session = request.auth
+        owner = resolve_tool_owner(request)
         cookie_token = None
-        if not request.user.is_authenticated and not isinstance(
-            guest_session, GuestSession
-        ):
+        if owner is None:
             try:
-                guest_session, cookie_token = issue_guest_session(request)
+                owner, cookie_token = issue_guest_session(request)
             except GuestSessionLimitExceeded:
                 return Response(
                     {"error": "Guest session limit reached for this network."},
                     status=429,
                 )
-
-        owner = request.user if request.user.is_authenticated else guest_session
 
         try:
             translation = translate(

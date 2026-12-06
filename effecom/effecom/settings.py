@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "settings",
     "captions",
     "translation",
+    "chat",
     "whitenoise"
 ]
 
@@ -120,8 +121,10 @@ USE_TZ = True
 
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-
-SUNBIRD_ACCESS_TOKEN = os.environ.get("SUNBIRD_ACCESS_TOKEN", "")
+SUNBIRD_ACCESS_TOKEN = (
+    os.environ.get("SUNBIRD_ACCESS_TOKEN")
+    or os.environ.get("SUNBIRD_API_KEY", "")
+)
 SUNBIRD_USERNAME = os.environ.get("SUNBIRD_USERNAME", "")
 SUNBIRD_PASSWORD = os.environ.get("SUNBIRD_PASSWORD", "")
 SUNBIRD_AUTH_SCHEME = os.environ.get("SUNBIRD_AUTH_SCHEME", "Bearer")
@@ -153,17 +156,27 @@ SUNBIRD_MAX_TRANSLATE_CHARS = int(
 SUNBIRD_TRANSLATION_TIMEOUT_SECONDS = int(
     os.environ.get("SUNBIRD_TRANSLATION_TIMEOUT_SECONDS", "120")
 )
+SUNBIRD_CHAT_TIMEOUT_SECONDS = int(
+    os.environ.get("SUNBIRD_CHAT_TIMEOUT_SECONDS", "120")
+)
+SUNBIRD_CHAT_MAX_MESSAGE_LENGTH = int(
+    os.environ.get("SUNBIRD_CHAT_MAX_MESSAGE_LENGTH", "4000")
+)
+SUNBIRD_CHAT_MODEL = os.environ.get("SUNBIRD_CHAT_MODEL", "sunflower-9b")
+SUNBIRD_CHAT_TEMPERATURE = float(
+    os.environ.get("SUNBIRD_CHAT_TEMPERATURE", "0.1")
+)
 GUEST_SESSION_LIFETIME_SECONDS = int(
     os.environ.get("GUEST_SESSION_LIFETIME_SECONDS", str(24 * 60 * 60))
 )
 GUEST_SESSIONS_PER_IP_PER_DAY = int(
-    os.environ.get("GUEST_SESSIONS_PER_IP_PER_DAY", "10")
+    os.environ.get("GUEST_SESSIONS_PER_IP_PER_DAY", "3")
 )
 GUEST_LIMITS = {
-    "translations": int(os.environ.get("GUEST_TRANSLATION_LIMIT", "10")),
-    "translate_chars": int(os.environ.get("GUEST_TRANSLATION_CHAR_LIMIT", "500")),
+    "translations": int(os.environ.get("GUEST_TRANSLATION_LIMIT", "5")),
+    "translate_chars": int(os.environ.get("GUEST_TRANSLATION_CHAR_LIMIT", "10")),
     "transcriptions": int(os.environ.get("GUEST_TRANSCRIPTION_LIMIT", "3")),
-    "audio_seconds": int(os.environ.get("GUEST_AUDIO_SECONDS_LIMIT", "30")),
+    "audio_seconds": int(os.environ.get("GUEST_AUDIO_SECONDS_LIMIT", "500")),
 }
 AUTHENTICATED_LIMITS = {
     "translations_per_day": int(
@@ -322,6 +335,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "anon": os.environ.get("DRF_ANON_RATE", "20/hour"),
+        "auth": os.environ.get("DRF_AUTH_RATE", "10/minute"),
         "guest-burst": os.environ.get("GUEST_BURST_RATE", "10/minute"),
     },
     "DEFAULT_RENDERER_CLASSES": [

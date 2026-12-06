@@ -263,6 +263,38 @@ class TranslationV1ApiTests(APITestCase):
         self.assertEqual(guest.translations_used, 1)
         post_task.assert_called_once()
 
+    @patch("translation.services.post_task")
+    def test_guest_translation_creates_session_on_first_request(self, post_task):
+        post_task.return_value = {
+            "id": "job-1",
+            "status": "COMPLETED",
+            "output": {"translated_text": "Oli otya?"},
+        }
+
+        response = self.client.post(
+            "/api/v1/translations/",
+            {"text": "How are you?", "target_language": "lug"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertIn("guest_token", response.cookies)
+        self.assertTrue(response.cookies["guest_token"]["httponly"])
+        self.assertEqual(GuestSession.objects.count(), 1)
+        self.assertEqual(GuestSession.objects.get().translations_used, 1)
+        post_task.assert_called_once()
+
+        second_response = self.client.post(
+            "/api/v1/translations/",
+            {"text": "Good morning.", "target_language": "lug"},
+            format="json",
+        )
+
+        self.assertEqual(second_response.status_code, 201)
+        self.assertEqual(GuestSession.objects.count(), 1)
+        self.assertEqual(GuestSession.objects.get().translations_used, 2)
+        self.assertEqual(post_task.call_count, 2)
+
     @override_settings(
         GUEST_LIMITS={
             "translations": 1,
@@ -294,8 +326,6 @@ class TranslationV1ApiTests(APITestCase):
         side_effect=SunbirdError("Sunbird request timed out.", status_code=504),
     )
     def test_failed_upstream_request_releases_guest_quota(self, post_task):
-        self.create_guest_session()
-
         response = self.client.post(
             "/api/v1/translations/",
             {"text": "Hello", "target_language": "lug"},
@@ -304,6 +334,7 @@ class TranslationV1ApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 504)
         self.assertEqual(response.data["error"]["code"], "upstream_timeout")
+        self.assertIn("guest_token", response.cookies)
         self.assertEqual(GuestSession.objects.get().translations_used, 0)
         self.assertEqual(
             TranslationRequest.objects.get().status,
@@ -359,3 +390,61 @@ class TranslationV1ApiTests(APITestCase):
         self.assertEqual(created.status_code, 201)
         self.assertEqual(len(history.data["results"]), 1)
         self.assertEqual(inaccessible.status_code, 404)
+
+    @patch("translation.services.post_task")
+    def test_account_audience_without_user_does_not_create_guest_session(
+        self, post_task
+    ):
+        response = self.client.post(
+            "/api/v1/translations/",
+            {"text": "Hello", "target_language": "lug"},
+            format="json",
+            HTTP_X_EFFECOM_AUDIENCE="account",
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["error"]["code"], "not_authenticated")
+        self.assertEqual(GuestSession.objects.count(), 0)
+        post_task.assert_not_called()
+
+    @patch("translation.services.post_task")
+    def test_guest_audience_with_signed_in_user_uses_account_workspace(
+        self, post_task
+    ):
+        user = get_user_model().objects.create_user(
+            username="guest-conflict@example.com",
+            email="guest-conflict@example.com",
+            password="secure-test-password-239!",
+        )
+        self.create_guest_session()
+        self.client.force_authenticate(user)
+
+        response = self.client.post(
+            "/api/v1/translations/",
+            {"text": "Hello", "target_language": "lug"},
+            format="json",
+            HTTP_X_EFFECOM_AUDIENCE="guest",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["error"]["code"], "use_account_workspace")
+        post_task.assert_not_called()
+
+    @patch("translation.services.post_task")
+    def test_guest_audience_translates_and_increments_quota(self, post_task):
+        self.create_guest_session()
+        post_task.return_value = {
+            "id": "job-guest",
+            "output": {"translated_text": "Oli otya?"},
+        }
+
+        response = self.client.post(
+            "/api/v1/translations/",
+            {"text": "Hello", "target_language": "lug"},
+            format="json",
+            HTTP_X_EFFECOM_AUDIENCE="guest",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(GuestSession.objects.get().translations_used, 1)
+        post_task.assert_called_once()

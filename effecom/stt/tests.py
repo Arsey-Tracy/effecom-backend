@@ -210,3 +210,55 @@ class SpeechToTextApiTests(APITestCase):
         self.assertEqual(activity.tool, Activity.Tool.STT)
         self.assertEqual(activity.text, "Transcribed words")
         self.assertEqual(activity.language, "lug")
+
+    def test_account_audience_without_user_does_not_create_guest_session(self):
+        with patch("effecom.sunbird.requests.post") as post:
+            response = self.client.post(
+                "/api/v1/stt/",
+                self.post_data(),
+                format="multipart",
+                HTTP_X_EFFECOM_AUDIENCE="account",
+            )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["error"]["code"], "not_authenticated")
+        self.assertEqual(GuestSession.objects.count(), 0)
+        post.assert_not_called()
+
+    def test_guest_audience_with_signed_in_user_uses_account_workspace(self):
+        user = get_user_model().objects.create_user(
+            username="stt-conflict@example.com",
+            email="stt-conflict@example.com",
+            password="test-password",
+        )
+        self.create_guest_session()
+        self.client.force_authenticate(user)
+        with patch("effecom.sunbird.requests.post") as post:
+            response = self.client.post(
+                "/api/v1/stt/",
+                self.post_data(),
+                format="multipart",
+                HTTP_X_EFFECOM_AUDIENCE="guest",
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["error"]["code"], "use_account_workspace")
+        post.assert_not_called()
+
+    def test_guest_audience_transcription_increments_quota(self):
+        self.create_guest_session()
+        with patch(
+            "effecom.sunbird.requests.post",
+            return_value=self.provider_response(),
+        ):
+            response = self.client.post(
+                "/api/v1/stt/",
+                self.post_data(),
+                format="multipart",
+                HTTP_X_EFFECOM_AUDIENCE="guest",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        guest = GuestSession.objects.get()
+        self.assertEqual(guest.transcriptions_used, 1)
+        self.assertEqual(guest.audio_seconds_used, 1)

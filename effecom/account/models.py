@@ -15,6 +15,7 @@ class Activity(models.Model):
         TTS = "tts", "Text-to-Speech"
         STT = "stt", "Speech-to-Text"
         TRANSLATION = "translation", "Translation"
+        CHAT = "chat", "Chat"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
