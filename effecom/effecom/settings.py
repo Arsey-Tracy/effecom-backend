@@ -174,7 +174,7 @@ GUEST_SESSIONS_PER_IP_PER_DAY = int(
 )
 GUEST_LIMITS = {
     "translations": int(os.environ.get("GUEST_TRANSLATION_LIMIT", "5")),
-    "translate_chars": int(os.environ.get("GUEST_TRANSLATION_CHAR_LIMIT", "10")),
+    "translate_chars": int(os.environ.get("GUEST_TRANSLATION_CHAR_LIMIT", "500")),
     "transcriptions": int(os.environ.get("GUEST_TRANSCRIPTION_LIMIT", "3")),
     "audio_seconds": int(os.environ.get("GUEST_AUDIO_SECONDS_LIMIT", "500")),
 }

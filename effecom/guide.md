@@ -185,7 +185,9 @@ translation per 24-hour session. Authenticated requests default to 200
 translations per rolling 24-hour period and 5,000 characters per translation.
 These limits and the guest session-creation cap are configurable using the
 `GUEST_*` and `AUTH_*` environment variables in `.env.example`. The guest IP
-and user-agent are stored only as keyed hashes.
+and user-agent are stored only as keyed hashes. `GET /api/v1/guest/usage/`
+reports the configured `translation_char_limit` so clients can enforce the
+same per-request limit.
 Guest burst throttling is per session (or per IP before a session exists);
 the anonymous API throttle also limits requests by IP.
 

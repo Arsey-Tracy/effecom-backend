@@ -140,6 +140,7 @@ class TranslationSerializer(serializers.ModelSerializer):
 class GuestUsageSerializer(serializers.Serializer):
     translations_used = serializers.IntegerField()
     translations_limit = serializers.IntegerField()
+    translation_char_limit = serializers.IntegerField()
     transcriptions_used = serializers.IntegerField()
     transcriptions_limit = serializers.IntegerField()
     audio_seconds_used = serializers.IntegerField()

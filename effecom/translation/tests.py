@@ -215,7 +215,14 @@ class TranslationV1ApiTests(APITestCase):
 
         self.assertEqual(usage.status_code, 200)
         self.assertEqual(usage.data["translations_used"], 0)
-        self.assertEqual(usage.data["translations_limit"], 10)
+        self.assertEqual(
+            usage.data["translations_limit"],
+            settings.GUEST_LIMITS["translations"],
+        )
+        self.assertEqual(
+            usage.data["translation_char_limit"],
+            settings.GUEST_LIMITS["translate_chars"],
+        )
 
     @override_settings(GUEST_COOKIE_SAMESITE="None", GUEST_COOKIE_SECURE=True)
     def test_guest_session_supports_cross_site_frontend_cookie(self):
@@ -262,6 +269,31 @@ class TranslationV1ApiTests(APITestCase):
         guest = GuestSession.objects.get()
         self.assertEqual(guest.translations_used, 1)
         post_task.assert_called_once()
+
+    @override_settings(
+        GUEST_LIMITS={
+            "translations": 10,
+            "translate_chars": 500,
+            "transcriptions": 3,
+            "audio_seconds": 30,
+        }
+    )
+    @patch("translation.services.post_task")
+    def test_guest_translation_rejects_text_over_guest_character_limit(
+        self, post_task
+    ):
+        self.create_guest_session()
+
+        response = self.client.post(
+            "/api/v1/translations/",
+            {"text": "x" * 501, "target_language": "lug"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.data["error"]["code"], "translation_text_limit")
+        self.assertEqual(GuestSession.objects.get().translations_used, 0)
+        post_task.assert_not_called()
 
     @patch("translation.services.post_task")
     def test_guest_translation_creates_session_on_first_request(self, post_task):

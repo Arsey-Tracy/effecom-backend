@@ -120,6 +120,7 @@ class GuestUsageView(V1APIView):
         data = {
             "translations_used": guest_session.translations_used,
             "translations_limit": settings.GUEST_LIMITS["translations"],
+            "translation_char_limit": settings.GUEST_LIMITS["translate_chars"],
             "transcriptions_used": guest_session.transcriptions_used,
             "transcriptions_limit": settings.GUEST_LIMITS["transcriptions"],
             "audio_seconds_used": guest_session.audio_seconds_used,
