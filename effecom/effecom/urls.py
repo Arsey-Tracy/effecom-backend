@@ -34,4 +34,5 @@ urlpatterns = [
     path("api/v1/stt/", include("stt.urls")),
     path("api/v1/", include("captions.urls")),
     path("api/v1/chat/", include("chat.urls")),
+    path("api/v1/slt/", include("slt.urls")),
 ]

@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "captions",
     "translation",
     "chat",
+    "slt",
     "whitenoise"
 ]
 

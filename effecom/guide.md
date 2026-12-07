@@ -144,6 +144,23 @@ are rate-limited by DRF's anonymous-user throttle. They validate input before
 making server-to-server requests to Sunbird. The Sunbird token is never sent
 to the browser.
 
+### Sign-language translation (development status)
+
+The initial text-to-USL API contract is available, but sign translation is not
+implemented and no signing model is configured. The status endpoint reports
+the feature as under development:
+
+- `GET /api/v1/slt/status/` returns supported source languages (`eng`, `lug`),
+  target language (`usl`), and model availability.
+- `POST /api/v1/slt/translate/` validates `text`, `source_language`, and the
+  optional `target_language` (`usl`). Valid requests currently return HTTP
+  `503` with error code `sign_model_unavailable`; no translation or animation
+  is fabricated.
+
+This is an integration contract for a future, reviewed text-to-USL model. The
+endpoint does not call Sunbird, store submitted text, or generate signing
+output.
+
 ### Translation
 
 `POST /api/v1/translate/`
